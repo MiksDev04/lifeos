@@ -31,15 +31,14 @@ export function RegisterPage() {
     }
     setErrors({});
     setLoading(true);
-    window.setTimeout(() => {
-      const result = register(parsed.data.name, parsed.data.email);
+    register(parsed.data.name, parsed.data.email, parsed.data.password).then((result) => {
       setLoading(false);
       if (!result.ok) {
         setFormError(result.error || 'Could not create account.');
         return;
       }
       navigate('/dashboard');
-    }, 250);
+    });
   };
 
   return (
@@ -47,7 +46,7 @@ export function RegisterPage() {
       <div className="mb-6">
         <h1 className="text-xl font-bold text-ink">Create an account</h1>
         <p className="text-sm text-ink-muted mt-1">
-          Local profile setup — passwords are validated in-memory and never stored.
+          Set up your LifeOS account.
         </p>
       </div>
 

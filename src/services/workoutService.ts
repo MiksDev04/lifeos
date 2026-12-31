@@ -1,243 +1,59 @@
-import {
-  AppData,
-  Exercise,
-  PerformedExercise,
-  Weekday,
-  WorkoutDayPlan,
-  WorkoutSession,
-  WorkoutSessionStatus,
-} from '../types';
-import { WEEKDAYS } from '../lib/constants';
-import { getWeekdayName } from '../utils/dateUtils';
-import { generateId } from '../utils/idUtils';
+import { AppData, Exercise, PerformedExercise, Weekday, WorkoutDayPlan, WorkoutSessionStatus } from '../types';
+import { toDateStr } from '../utils/dateUtils';
+import { putPlan, putSession } from './sync';
 
-function ensureSession(
-  existing: WorkoutSession | undefined,
-  dateStr: string,
-  dayPlan: WorkoutDayPlan
-): WorkoutSession {
-  if (existing) {
-    return {
-      ...existing,
-      plannedSnapshot: existing.plannedSnapshot.map((e) => ({ ...e })),
-      actualExercises: existing.actualExercises.map((e) => ({ ...e })),
-      editAudit: [...(existing.editAudit || [])],
-    };
-  }
-  return {
-    date: dateStr,
-    dayName: getWeekdayName(dateStr, WEEKDAYS),
-    focus: dayPlan.focus,
-    status: 'in_progress',
-    plannedSnapshot: dayPlan.exercises.map((e) => ({ ...e })),
-    actualExercises: dayPlan.exercises.map((e) => ({ ...e, completed: false })),
-    completedAt: null,
-    notes: '',
-    editAudit: [],
-  };
-}
+type Fields = Omit<Exercise, 'id'>;
+
+/** The exercises shown for a date: its saved session, or a fresh copy of the template. */
+const performed = (prev: AppData, date: string, plan: WorkoutDayPlan): PerformedExercise[] =>
+  prev.workoutSessions[date]?.actualExercises ?? plan.exercises.map((e) => ({ ...e, completed: false }));
+
+/** The server requires a reason to change a recorded past day, and keeps it in the audit trail. */
+const editSession = (prev: AppData, date: string, body: object) => {
+  const s = prev.workoutSessions[date];
+  const locked = s && s.status !== 'in_progress' && date < toDateStr();
+  return putSession(date, { ...(locked && { auditReason: 'Edited in weekly planner' }), ...body });
+};
+
+const save = <T extends { id: string }>(list: T[], id: string | null, fields: Fields, extra: object) =>
+  id ? list.map((e) => (e.id === id ? { ...e, ...fields } : e)) : [...list, { ...fields, ...extra }];
+
+const move = <T extends { id: string }>(list: T[], id: string, direction: -1 | 1) => {
+  const from = list.findIndex((e) => e.id === id), to = from + direction;
+  const next = [...list];
+  if (from >= 0 && to >= 0 && to < list.length) [next[from], next[to]] = [next[to], next[from]];
+  return next;
+};
+
+const template = (prev: AppData, day: Weekday, edit: (list: Exercise[]) => object[]) => {
+  const plan = prev.workoutPlans[day];
+  return putPlan(day, { ...plan, exercises: edit(plan.exercises) as Exercise[] });
+};
 
 export const workoutService = {
-  // ---- Recurring Weekly Template Mutations (NEVER touch historical sessions) ----
-  updateTemplateFocus(prev: AppData, dayName: Weekday, focus: string): AppData {
-    const plan = prev.workoutPlans[dayName];
-    return {
-      ...prev,
-      workoutPlans: {
-        ...prev.workoutPlans,
-        [dayName]: { ...plan, focus: focus.trim() },
-      },
-    };
-  },
+  updateTemplateFocus: (prev: AppData, day: Weekday, focus: string) =>
+    putPlan(day, { ...prev.workoutPlans[day], focus }),
+  saveTemplateExercise: (prev: AppData, day: Weekday, id: string | null, fields: Fields) =>
+    template(prev, day, (list) => save(list, id, fields, {})),
+  deleteTemplateExercise: (prev: AppData, day: Weekday, id: string) =>
+    template(prev, day, (list) => list.filter((e) => e.id !== id)),
+  moveTemplateExercise: (prev: AppData, day: Weekday, id: string, direction: -1 | 1) =>
+    template(prev, day, (list) => move(list, id, direction)),
 
-  saveTemplateExercise(
-    prev: AppData,
-    dayName: Weekday,
-    editingId: string | null,
-    fields: Omit<Exercise, 'id'>
-  ): AppData {
-    const plan = prev.workoutPlans[dayName];
-    const nextExercises = editingId
-      ? plan.exercises.map((e) => (e.id === editingId ? { ...e, ...fields } : e))
-      : [...plan.exercises, { id: generateId('ex'), ...fields }];
-    return {
-      ...prev,
-      workoutPlans: {
-        ...prev.workoutPlans,
-        [dayName]: { ...plan, exercises: nextExercises },
-      },
-    };
-  },
-
-  deleteTemplateExercise(prev: AppData, dayName: Weekday, exerciseId: string): AppData {
-    const plan = prev.workoutPlans[dayName];
-    return {
-      ...prev,
-      workoutPlans: {
-        ...prev.workoutPlans,
-        [dayName]: { ...plan, exercises: plan.exercises.filter((e) => e.id !== exerciseId) },
-      },
-    };
-  },
-
-  moveTemplateExercise(prev: AppData, dayName: Weekday, exerciseId: string, direction: -1 | 1): AppData {
-    const plan = prev.workoutPlans[dayName];
-    const idx = plan.exercises.findIndex((e) => e.id === exerciseId);
-    const target = idx + direction;
-    if (idx < 0 || target < 0 || target >= plan.exercises.length) return prev;
-    const next = [...plan.exercises];
-    [next[idx], next[target]] = [next[target], next[idx]];
-    return {
-      ...prev,
-      workoutPlans: {
-        ...prev.workoutPlans,
-        [dayName]: { ...plan, exercises: next },
-      },
-    };
-  },
-
-  // ---- Specific Date Session Mutations (NEVER touch recurring weekday templates) ----
-  updateSessionFocus(prev: AppData, dateStr: string, dayPlan: WorkoutDayPlan, focus: string): AppData {
-    const session = ensureSession(prev.workoutSessions[dateStr], dateStr, dayPlan);
-    return {
-      ...prev,
-      workoutSessions: {
-        ...prev.workoutSessions,
-        [dateStr]: { ...session, focus: focus.trim() },
-      },
-    };
-  },
-
-  saveSessionExercise(
-    prev: AppData,
-    dateStr: string,
-    dayPlan: WorkoutDayPlan,
-    editingId: string | null,
-    fields: Omit<Exercise, 'id'>
-  ): AppData {
-    const session = ensureSession(prev.workoutSessions[dateStr], dateStr, dayPlan);
-    const actualExercises: PerformedExercise[] = editingId
-      ? session.actualExercises.map((e) => (e.id === editingId ? { ...e, ...fields } : e))
-      : [...session.actualExercises, { id: generateId('ex_act'), ...fields, completed: false }];
-    return {
-      ...prev,
-      workoutSessions: {
-        ...prev.workoutSessions,
-        [dateStr]: { ...session, actualExercises },
-      },
-    };
-  },
-
-  deleteSessionExercise(prev: AppData, dateStr: string, dayPlan: WorkoutDayPlan, exerciseId: string): AppData {
-    const session = ensureSession(prev.workoutSessions[dateStr], dateStr, dayPlan);
-    return {
-      ...prev,
-      workoutSessions: {
-        ...prev.workoutSessions,
-        [dateStr]: {
-          ...session,
-          actualExercises: session.actualExercises.filter((e) => e.id !== exerciseId),
-        },
-      },
-    };
-  },
-
-  moveSessionExercise(
-    prev: AppData,
-    dateStr: string,
-    dayPlan: WorkoutDayPlan,
-    exerciseId: string,
-    direction: -1 | 1
-  ): AppData {
-    const session = ensureSession(prev.workoutSessions[dateStr], dateStr, dayPlan);
-    const idx = session.actualExercises.findIndex((e) => e.id === exerciseId);
-    const target = idx + direction;
-    if (idx < 0 || target < 0 || target >= session.actualExercises.length) return prev;
-    const next = [...session.actualExercises];
-    [next[idx], next[target]] = [next[target], next[idx]];
-    return {
-      ...prev,
-      workoutSessions: {
-        ...prev.workoutSessions,
-        [dateStr]: { ...session, actualExercises: next },
-      },
-    };
-  },
-
-  toggleSessionExercise(prev: AppData, dateStr: string, dayPlan: WorkoutDayPlan, exerciseId: string): AppData {
-    const session = ensureSession(prev.workoutSessions[dateStr], dateStr, dayPlan);
-    const actualExercises = session.actualExercises.map((e) =>
-      e.id === exerciseId ? { ...e, completed: !e.completed } : e
-    );
-    return {
-      ...prev,
-      workoutSessions: {
-        ...prev.workoutSessions,
-        [dateStr]: { ...session, actualExercises },
-      },
-    };
-  },
-
-  setSessionStatus(
-    prev: AppData,
-    dateStr: string,
-    dayPlan: WorkoutDayPlan,
-    status: WorkoutSessionStatus,
-    notes?: string
-  ): AppData {
-    const session = ensureSession(prev.workoutSessions[dateStr], dateStr, dayPlan);
-    const actualExercises =
-      status === 'completed' && session.actualExercises.every((e) => !e.completed)
-        ? session.actualExercises.map((e) => ({ ...e, completed: true }))
-        : session.actualExercises;
-    return {
-      ...prev,
-      workoutSessions: {
-        ...prev.workoutSessions,
-        [dateStr]: {
-          ...session,
-          status,
-          actualExercises,
-          notes: notes !== undefined ? notes : session.notes,
-          completedAt: status === 'completed' ? new Date().toISOString() : null,
-        },
-      },
-    };
-  },
-
-  /** Explicit read-only unlock edit with full audit trail; plannedSnapshot stays immutable. */
-  saveHistoricalAuditEdit(
-    prev: AppData,
-    dateStr: string,
-    auditReason: string,
-    updatedNotes: string,
-    updatedActualExercises: PerformedExercise[]
-  ): AppData {
-    const existing = prev.workoutSessions[dateStr];
-    if (!existing) return prev;
-    const prevDone = existing.actualExercises.filter((e) => e.completed).length;
-    const nextDone = updatedActualExercises.filter((e) => e.completed).length;
-    const summaryParts: string[] = [];
-    if (updatedNotes !== existing.notes) summaryParts.push('Updated session notes');
-    if (prevDone !== nextDone || JSON.stringify(existing.actualExercises) !== JSON.stringify(updatedActualExercises)) {
-      summaryParts.push(`Adjusted performed exercises (${prevDone} → ${nextDone} completed)`);
-    }
-    const auditEntry = {
-      editedAt: new Date().toISOString(),
-      note: auditReason.trim(),
-      changesSummary: summaryParts.join(' • ') || 'Reviewed record',
-    };
-    return {
-      ...prev,
-      workoutSessions: {
-        ...prev.workoutSessions,
-        [dateStr]: {
-          ...existing,
-          notes: updatedNotes.trim(),
-          actualExercises: updatedActualExercises.map((e) => ({ ...e })),
-          editAudit: [...(existing.editAudit || []), auditEntry],
-        },
-      },
-    };
-  },
+  updateSessionFocus: (prev: AppData, date: string, _plan: WorkoutDayPlan, focus: string) =>
+    editSession(prev, date, { focus }),
+  saveSessionExercise: (prev: AppData, date: string, plan: WorkoutDayPlan, id: string | null, fields: Fields) =>
+    editSession(prev, date, { actualExercises: save(performed(prev, date, plan), id, fields, { completed: false }) }),
+  deleteSessionExercise: (prev: AppData, date: string, plan: WorkoutDayPlan, id: string) =>
+    editSession(prev, date, { actualExercises: performed(prev, date, plan).filter((e) => e.id !== id) }),
+  moveSessionExercise: (prev: AppData, date: string, plan: WorkoutDayPlan, id: string, direction: -1 | 1) =>
+    editSession(prev, date, { actualExercises: move(performed(prev, date, plan), id, direction) }),
+  toggleSessionExercise: (prev: AppData, date: string, plan: WorkoutDayPlan, id: string) =>
+    editSession(prev, date, {
+      actualExercises: performed(prev, date, plan).map((e) => (e.id === id ? { ...e, completed: !e.completed } : e)),
+    }),
+  setSessionStatus: (prev: AppData, date: string, _plan: WorkoutDayPlan, status: WorkoutSessionStatus, notes?: string) =>
+    editSession(prev, date, { status, notes }),
+  saveHistoricalAuditEdit: (_prev: AppData, date: string, auditReason: string, notes: string, actualExercises: PerformedExercise[]) =>
+    putSession(date, { auditReason, notes, actualExercises }),
 };

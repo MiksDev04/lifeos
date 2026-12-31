@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/FormControls';
 
 export function LoginPage() {
-  const { login, demoLogin } = useApp();
+  const { login } = useApp();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
@@ -28,25 +28,14 @@ export function LoginPage() {
     }
     setErrors({});
     setLoading(true);
-    window.setTimeout(() => {
-      const result = login(parsed.data.email);
+    login(parsed.data.email, parsed.data.password).then((result) => {
       setLoading(false);
       if (!result.ok) {
         setFormError(result.error || 'Unable to sign in.');
         return;
       }
       navigate('/dashboard');
-    }, 250);
-  };
-
-  const handleDemo = () => {
-    setFormError('');
-    setLoading(true);
-    window.setTimeout(() => {
-      demoLogin();
-      setLoading(false);
-      navigate('/dashboard');
-    }, 200);
+    });
   };
 
   return (
@@ -101,16 +90,6 @@ export function LoginPage() {
           <LogIn className="w-4 h-4" /> Sign In
         </Button>
       </form>
-
-      <div className="my-4 flex items-center gap-3">
-        <div className="flex-1 h-px bg-border" />
-        <span className="text-xs text-ink-muted">or</span>
-        <div className="flex-1 h-px bg-border" />
-      </div>
-
-      <Button variant="secondary" className="w-full" onClick={handleDemo} disabled={loading}>
-        Try Demo Account (Alex Rivera)
-      </Button>
 
       <p className="mt-6 text-center text-xs text-ink-muted">
         Don&apos;t have an account?{' '}

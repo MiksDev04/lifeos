@@ -13,6 +13,7 @@ export function ProfilePage() {
 
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
+  const [currentPassword, setCurrentPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
 
@@ -21,7 +22,9 @@ export function ProfilePage() {
     setEmail(user?.email || '');
   }, [user?.name, user?.email]);
 
-  const handleSave = (e: React.FormEvent) => {
+  const emailChanged = email.trim().toLowerCase() !== (user?.email ?? '').toLowerCase();
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
     const parsed = profileSchema.safeParse({ name, email });
@@ -30,10 +33,12 @@ export function ProfilePage() {
       return;
     }
     setErrors({});
-    const res = updateUserProfile(parsed.data.name, parsed.data.email);
+    const res = await updateUserProfile(parsed.data.name, parsed.data.email, currentPassword);
     if (!res.ok) {
       setFormError(res.error || 'Could not update profile.');
+      return;
     }
+    setCurrentPassword('');
   };
 
   const initials = (user?.name || 'U')
@@ -88,6 +93,16 @@ export function ProfilePage() {
             error={errors.email}
             required
           />
+          {emailChanged && (
+            <Input
+              label="Current password (needed to change email)"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              required
+            />
+          )}
           <div className="flex justify-end pt-2">
             <Button type="submit">Save Profile</Button>
           </div>

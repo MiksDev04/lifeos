@@ -1,6 +1,9 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { AppData } from '../types';
-import { storageService } from '../services/storageService';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { AppData, UserProfile } from '../types';
+import { setUnauthorizedHandler, tokenStore } from '../services/apiClient';
+import { buildEmptyData } from '../services/seedData';
+import { load, Mutation } from '../services/sync';
+import { api } from '../services/apiClient';
 import { authService, type AuthResult } from '../services/authService';
 import { useToast } from '../hooks/useToast';
 
@@ -9,19 +12,29 @@ interface StorageNotice {
   message: string;
 }
 
+const USER_CACHE = 'lifeos_user';
+type ApiUser = UserProfile & Partial<AppData['settings']>;
+type Patch = (data: AppData) => AppData;
+
+const withUser = (data: AppData, user: ApiUser | null): AppData => ({
+  ...data,
+  auth: { isAuthenticated: Boolean(user), currentUser: user, users: [] },
+  settings: {
+    theme: user?.theme ?? data.settings.theme,
+    defaultPageSize: user?.defaultPageSize ?? data.settings.defaultPageSize,
+  },
+});
+
 interface AppContextValue {
   data: AppData;
-  updateData: (updater: (prev: AppData) => AppData) => void;
+  updateData: (action: (prev: AppData) => Mutation) => void;
   toggleTheme: () => void;
   setTheme: (theme: 'light' | 'dark') => void;
   setDefaultPageSize: (size: number) => void;
-  login: (email: string) => AuthResult;
-  demoLogin: () => AuthResult;
-  register: (name: string, email: string) => AuthResult;
-  updateUserProfile: (name: string, email: string) => AuthResult;
+  login: (email: string, password: string) => Promise<AuthResult>;
+  register: (name: string, email: string, password: string) => Promise<AuthResult>;
+  updateUserProfile: (name: string, email: string, currentPassword: string) => Promise<AuthResult>;
   signOut: () => void;
-  resetToSample: () => void;
-  clearToEmpty: () => void;
   storageNotice: StorageNotice | null;
   dismissStorageNotice: () => void;
 }
@@ -30,109 +43,106 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const { notify } = useToast();
-  const [initialResult] = useState(() => storageService.load());
-  const [data, setData] = useState<AppData>(initialResult.data);
-  const [storageNotice, setStorageNotice] = useState<StorageNotice | null>(() => {
-    if (initialResult.recovered && initialResult.notice) {
-      return { kind: 'warning', message: initialResult.notice };
-    }
-    if (initialResult.migrated && initialResult.notice) {
-      return { kind: 'info', message: initialResult.notice };
-    }
-    return null;
+  const [data, setData] = useState<AppData>(() => {
+    // Only the signed-in user is cached in the browser. Records live on the server.
+    const cached = tokenStore.get() ? localStorage.getItem(USER_CACHE) : null;
+    return withUser(buildEmptyData(), cached ? (JSON.parse(cached) as ApiUser) : null);
   });
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const [storageNotice, setStorageNotice] = useState<StorageNotice | null>(null);
 
   useEffect(() => {
-    storageService.save(data);
-  }, [data]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (data.settings.theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    document.documentElement.classList.toggle('dark', data.settings.theme === 'dark');
   }, [data.settings.theme]);
 
-  const updateData = useCallback((updater: (prev: AppData) => AppData) => {
-    setData((prev) => updater(prev));
+  const apply = useCallback((patch: Patch) => {
+    dataRef.current = patch(dataRef.current);
+    setData(dataRef.current);
   }, []);
 
-  const setTheme = useCallback((theme: 'light' | 'dark') => {
-    setData((prev) => ({ ...prev, settings: { ...prev.settings, theme } }));
-  }, []);
-
-  const toggleTheme = useCallback(() => {
-    setData((prev) => ({
-      ...prev,
-      settings: {
-        ...prev.settings,
-        theme: prev.settings.theme === 'dark' ? 'light' : 'dark',
-      },
-    }));
-  }, []);
-
-  const setDefaultPageSize = useCallback((defaultPageSize: number) => {
-    setData((prev) => ({ ...prev, settings: { ...prev.settings, defaultPageSize } }));
-    notify('Default page size updated.', 'success');
+  const fail = useCallback((err: unknown) => {
+    notify(err instanceof Error ? err.message : 'Something went wrong.', 'error');
   }, [notify]);
 
-  const login = useCallback((email: string): AuthResult => {
-    const result = authService.login(data.auth, email);
-    if (result.ok && result.auth) {
-      setData((prev) => ({ ...prev, auth: result.auth! }));
-      notify(`Welcome back, ${result.user?.name}!`, 'success');
-    }
-    return result;
-  }, [data.auth, notify]);
+  const reload = useCallback(async () => {
+    const userId = dataRef.current.auth.currentUser?.id;
+    const patches = await Promise.all(Object.values(load).map((fetchFeature) => fetchFeature()));
+    // Ignore the result if the user signed out or switched accounts meanwhile.
+    if (dataRef.current.auth.currentUser?.id === userId) patches.forEach(apply);
+  }, [apply]);
 
-  const demoLogin = useCallback((): AuthResult => {
-    const result = authService.demoLogin(data.auth);
-    if (result.ok && result.auth) {
-      setData((prev) => ({ ...prev, auth: result.auth! }));
-      notify('Signed in as Demo User (Alex Rivera).', 'success');
-    }
-    return result;
-  }, [data.auth, notify]);
+  /** Actions run one at a time, so each one sees the result of the one before. */
+  const updateData = useCallback((action: (prev: AppData) => Mutation) => {
+    queue.current = queue.current.then(async () => {
+      try {
+        apply(await action(dataRef.current)());
+      } catch (err) {
+        fail(err);
+        await reload().catch(() => {});
+      }
+    });
+  }, [apply, fail, reload]);
 
-  const register = useCallback((name: string, email: string): AuthResult => {
-    const result = authService.register(data.auth, name, email);
-    if (result.ok && result.auth) {
-      setData((prev) => ({ ...prev, auth: result.auth! }));
-      notify('Account created successfully!', 'success');
-    }
-    return result;
-  }, [data.auth, notify]);
+  const saveSettings = useCallback((settings: Partial<AppData['settings']>) => {
+    apply((d) => ({ ...d, settings: { ...d.settings, ...settings } }));
+    api('/me', 'PATCH', settings).catch(fail);
+  }, [apply, fail]);
 
-  const updateUserProfile = useCallback((name: string, email: string): AuthResult => {
-    const result = authService.updateProfile(data.auth, name, email);
-    if (result.ok && result.auth) {
-      setData((prev) => ({ ...prev, auth: result.auth! }));
-      notify('Profile updated.', 'success');
+  const setTheme = useCallback((theme: 'light' | 'dark') => saveSettings({ theme }), [saveSettings]);
+  const toggleTheme = useCallback(
+    () => setTheme(dataRef.current.settings.theme === 'dark' ? 'light' : 'dark'), [setTheme]);
+  const setDefaultPageSize = useCallback((defaultPageSize: number) => {
+    saveSettings({ defaultPageSize });
+    notify('Default page size updated.', 'success');
+  }, [saveSettings, notify]);
+
+  const setUser = useCallback((user: UserProfile | null) => {
+    if (user) localStorage.setItem(USER_CACHE, JSON.stringify(user));
+    else localStorage.removeItem(USER_CACHE);
+    // Signing out, or switching accounts, starts from a blank slate.
+    apply((d) => withUser(user && d.auth.currentUser?.id === user.id ? d : buildEmptyData(), user));
+  }, [apply]);
+
+  const userId = data.auth.currentUser?.id;
+  useEffect(() => {
+    if (userId) reload().catch(fail);
+  }, [userId, reload, fail]);
+
+  /** Shared follow-up for every action that returns a signed-in user. */
+  const applyAuth = useCallback((result: AuthResult, message: string) => {
+    if (result.ok && result.user) {
+      setUser(result.user);
+      notify(message, 'success');
     }
     return result;
-  }, [data.auth, notify]);
+  }, [notify, setUser]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => setUser(null));
+    // Refresh the profile on load. If offline, keep the cached one.
+    if (tokenStore.get()) authService.me().then(setUser).catch(() => {});
+  }, [setUser]);
+
+  const login = useCallback(async (email: string, password: string) =>
+    applyAuth(await authService.login(email, password), 'Welcome back!'), [applyAuth]);
+
+  const register = useCallback(async (name: string, email: string, password: string) =>
+    applyAuth(await authService.register(name, email, password), 'Account created successfully!'), [applyAuth]);
+
+  const updateUserProfile = useCallback(async (name: string, email: string, currentPassword: string): Promise<AuthResult> => {
+    const current = data.auth.currentUser;
+    if (!current) return { ok: false, error: 'You are not signed in.' };
+    return applyAuth(await authService.updateProfile(current, name, email, currentPassword), 'Profile updated.');
+  }, [data.auth.currentUser, applyAuth]);
 
   const signOut = useCallback(() => {
-    setData((prev) => ({ ...prev, auth: authService.signOut(prev.auth) }));
-    notify('Signed out.', 'info');
-  }, [notify]);
-
-  const resetToSample = useCallback(() => {
-    const seeded = storageService.resetToSample();
-    setData((prev) => ({
-      ...seeded,
-      settings: prev.settings,
-      auth: { ...seeded.auth, isAuthenticated: true, currentUser: prev.auth.currentUser ?? seeded.auth.currentUser },
-    }));
-    notify('Workspace reset to realistic sample data.', 'success');
-  }, [notify]);
-
-  const clearToEmpty = useCallback(() => {
-    setData((prev) => storageService.clearToEmpty(prev));
-    notify('All workspace records cleared.', 'info');
-  }, [notify]);
+    authService.signOut().then(() => {
+      setUser(null);
+      notify('Signed out.', 'info');
+    });
+  }, [notify, setUser]);
 
   return (
     <AppContext.Provider
@@ -143,12 +153,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setTheme,
         setDefaultPageSize,
         login,
-        demoLogin,
         register,
         updateUserProfile,
         signOut,
-        resetToSample,
-        clearToEmpty,
         storageNotice,
         dismissStorageNotice: () => setStorageNotice(null),
       }}
