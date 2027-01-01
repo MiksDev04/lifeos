@@ -29,7 +29,7 @@ import {
   getPeriodWorkoutSummary,
   getWorkoutWeeksForPeriod,
 } from '../../services/historyService';
-import { Exercise, PerformedExercise, Weekday, WorkoutSession } from '../../types';
+import { AppData, Exercise, PerformedExercise, Weekday, WorkoutSession } from '../../types';
 import {
   addDays,
   formatDisplayDate,
@@ -52,7 +52,7 @@ type WorkoutTab = 'plan' | 'history';
 type PlanMode = 'session' | 'template';
 
 export function WorkoutsPage() {
-  const { data, updateData } = useApp();
+  const { data, updateData, updateDataOptimistically } = useApp();
   const { notify } = useToast();
 
   const todayStr = toDateStr();
@@ -449,11 +449,12 @@ export function WorkoutsPage() {
                           <input
                             type="checkbox"
                             checked={ex.completed}
-                            onChange={() =>
-                              updateData((prev) =>
-                                workoutService.toggleSessionExercise(prev, selectedDateStr, dayPlan, ex.id)
-                              )
-                            }
+                            onChange={(e) => {
+                              const completed = e.target.checked;
+                              const set = (value: boolean) => (prev: AppData) =>
+                                workoutService.setExerciseCompleted(prev, selectedDateStr, dayPlan, ex.id, value);
+                              updateDataOptimistically(set(completed), (prev) => set(!completed)(prev).optimistic);
+                            }}
                             className="mt-0.5 w-4 h-4 rounded border-border-strong text-primary focus:ring-primary"
                           />
                           <div className="min-w-0">

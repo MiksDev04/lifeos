@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { AppData, UserProfile } from '../types';
 import { setUnauthorizedHandler, tokenStore } from '../services/apiClient';
-import { buildEmptyData } from '../services/seedData';
+import { buildEmptyData } from '../services/emptyData';
 import { load, Mutation } from '../services/sync';
 import { api } from '../services/apiClient';
 import { authService, type AuthResult } from '../services/authService';
@@ -28,6 +28,7 @@ const withUser = (data: AppData, user: ApiUser | null): AppData => ({
 interface AppContextValue {
   data: AppData;
   updateData: (action: (prev: AppData) => Mutation) => void;
+  updateDataOptimistically: (action: (prev: AppData) => { optimistic: Patch; send: Mutation }, undo: (prev: AppData) => Patch) => void;
   toggleTheme: () => void;
   setTheme: (theme: 'light' | 'dark') => void;
   setDefaultPageSize: (size: number) => void;
@@ -81,6 +82,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         fail(err);
         await reload().catch(() => {});
+      }
+    });
+  }, [apply, fail, reload]);
+
+  /** Updates the screen at once, then saves in the same queue as every other action. */
+  const pending = useRef(0);
+  const updateDataOptimistically = useCallback((
+    action: (prev: AppData) => { optimistic: Patch; send: Mutation },
+    undo: (prev: AppData) => Patch,
+  ) => {
+    apply(action(dataRef.current).optimistic);
+    pending.current += 1;
+    queue.current = queue.current.then(async () => {
+      try {
+        // Rebuilt here so it includes anything saved while this was waiting.
+        const confirmed = await action(dataRef.current).send();
+        // An older reply must not overwrite newer clicks that are still saving.
+        if (pending.current === 1) apply(confirmed);
+      } catch (err) {
+        apply(undo(dataRef.current));
+        fail(err);
+        await reload().catch(() => {});
+      } finally {
+        pending.current -= 1;
       }
     });
   }, [apply, fail, reload]);
@@ -149,6 +174,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         data,
         updateData,
+        updateDataOptimistically,
         toggleTheme,
         setTheme,
         setDefaultPageSize,
@@ -169,4 +195,4 @@ export function useApp(): AppContextValue {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error('useApp must be used inside AppProvider');
   return ctx;
-}
+} 

@@ -1,5 +1,6 @@
-import { AppData, Exercise, PerformedExercise, Weekday, WorkoutDayPlan, WorkoutSessionStatus } from '../types';
-import { toDateStr } from '../utils/dateUtils';
+import { AppData, Exercise, PerformedExercise, Weekday, WorkoutDayPlan, WorkoutSession, WorkoutSessionStatus } from '../types';
+import { getWeekdayName, toDateStr } from '../utils/dateUtils';
+import { WEEKDAYS } from '../lib/constants';
 import { putPlan, putSession } from './sync';
 
 type Fields = Omit<Exercise, 'id'>;
@@ -48,10 +49,21 @@ export const workoutService = {
     editSession(prev, date, { actualExercises: performed(prev, date, plan).filter((e) => e.id !== id) }),
   moveSessionExercise: (prev: AppData, date: string, plan: WorkoutDayPlan, id: string, direction: -1 | 1) =>
     editSession(prev, date, { actualExercises: move(performed(prev, date, plan), id, direction) }),
-  toggleSessionExercise: (prev: AppData, date: string, plan: WorkoutDayPlan, id: string) =>
-    editSession(prev, date, {
-      actualExercises: performed(prev, date, plan).map((e) => (e.id === id ? { ...e, completed: !e.completed } : e)),
-    }),
+  /** Sets an explicit value (not a flip), so it is safe to apply on screen first and save afterwards. */
+  setExerciseCompleted: (prev: AppData, date: string, plan: WorkoutDayPlan, id: string, completed: boolean) => {
+    const actualExercises = performed(prev, date, plan).map((e) => (e.id === id ? { ...e, completed } : e));
+    const session: WorkoutSession = prev.workoutSessions[date] ?? {
+      date, dayName: getWeekdayName(date, WEEKDAYS), focus: plan.focus, status: 'in_progress', plannedSnapshot: plan.exercises,
+      actualExercises, completedAt: null, notes: '', editAudit: [],
+    };
+    return {
+      optimistic: (data: AppData): AppData => ({
+        ...data,
+        workoutSessions: { ...data.workoutSessions, [date]: { ...session, actualExercises } },
+      }),
+      send: editSession(prev, date, { actualExercises }),
+    };
+  },
   setSessionStatus: (prev: AppData, date: string, _plan: WorkoutDayPlan, status: WorkoutSessionStatus, notes?: string) =>
     editSession(prev, date, { status, notes }),
   saveHistoricalAuditEdit: (_prev: AppData, date: string, auditReason: string, notes: string, actualExercises: PerformedExercise[]) =>
