@@ -23,13 +23,39 @@ import {
 } from 'recharts';
 import { useApp } from '../../app/AppContext';
 import { MONTHS } from '../../lib/constants';
-import { getAvailableYears, getDashboardMetrics } from '../../services/historyService';
+import {
+  getAvailableYears,
+  getDashboardMetrics,
+  type DashboardActivityItem,
+} from '../../services/historyService';
 import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateUtils';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { Modal } from '../../components/ui/Modal';
 import { StatusChip } from '../../components/ui/StatusChip';
 import { PageHeader } from '../../components/common/PageHeader';
 import { EmptyState } from '../../components/common/EmptyState';
+
+const RECENT_ACTIVITY_LIMIT = 7;
+
+function ActivityList({ items }: { items: DashboardActivityItem[] }) {
+  return (
+    <div className="divide-y divide-border">
+      {items.map((act) => (
+        <div key={act.id} className="py-2.5 first:pt-0 last:pb-0">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-ink truncate">{act.title}</p>
+            <span className="text-[10px] uppercase tracking-wide text-ink-muted shrink-0">
+              {act.kind}
+            </span>
+          </div>
+          <p className="text-[11px] text-ink-secondary mt-0.5 line-clamp-1">{act.subtitle}</p>
+          <p className="text-[10px] text-ink-muted mt-0.5">{formatDisplayDateTime(act.timestamp)}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function DashboardPage() {
   const { data } = useApp();
@@ -38,6 +64,7 @@ export function DashboardPage() {
 
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1); // 0 = All Months
+  const [isActivityOpen, setActivityOpen] = useState(false);
 
   const years = useMemo(() => getAvailableYears(data), [data]);
   const metrics = useMemo(
@@ -57,6 +84,7 @@ export function DashboardPage() {
   };
 
   return (
+    <>
     <div className="space-y-6">
       <PageHeader
         title="Dashboard"
@@ -287,7 +315,11 @@ export function DashboardPage() {
         <Card className="p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm font-semibold text-ink">Recent Activity</h2>
-            <History className="w-4 h-4 text-ink-muted" />
+            {metrics.recentActivities.length > 0 && (
+              <Button variant="ghost" size="xs" onClick={() => setActivityOpen(true)}>
+                View all
+              </Button>
+            )}
           </div>
           {metrics.recentActivities.length === 0 ? (
             <EmptyState
@@ -296,23 +328,20 @@ export function DashboardPage() {
               description={`No events logged in ${periodLabel}.`}
             />
           ) : (
-            <div className="divide-y divide-border">
-              {metrics.recentActivities.map((act) => (
-                <div key={act.id} className="py-2.5 first:pt-0 last:pb-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-medium text-ink truncate">{act.title}</p>
-                    <span className="text-[10px] uppercase tracking-wide text-ink-muted shrink-0">
-                      {act.kind}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-ink-secondary mt-0.5 line-clamp-1">{act.subtitle}</p>
-                  <p className="text-[10px] text-ink-muted mt-0.5">{formatDisplayDateTime(act.timestamp)}</p>
-                </div>
-              ))}
-            </div>
+            <ActivityList items={metrics.recentActivities.slice(0, RECENT_ACTIVITY_LIMIT)} />
           )}
         </Card>
       </div>
     </div>
+
+      <Modal
+        isOpen={isActivityOpen}
+        onClose={() => setActivityOpen(false)}
+        title="All activity"
+        subtitle={`${metrics.recentActivities.length} events in ${periodLabel}`}
+      >
+        <ActivityList items={metrics.recentActivities} />
+      </Modal>
+    </>
   );
 }

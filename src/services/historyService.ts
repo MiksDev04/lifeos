@@ -282,7 +282,6 @@ export function getDashboardMetrics(data: AppData, selectedYear: number, selecte
   ]
     .filter((item) => matchesYearMonth(item.timestamp, selectedYear, selectedMonth))
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-    .slice(0, 7);
 
   return {
     completedWorkouts,
