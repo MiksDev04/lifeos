@@ -13,10 +13,12 @@ import {
 import { useApp } from '../../app/AppContext';
 import { NAV_ITEMS, SECONDARY_NAV } from '../../lib/constants';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/Modal';
 
 export function AppShell() {
   const { data, toggleTheme, signOut, storageNotice, dismissStorageNotice } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -56,10 +58,9 @@ export function AppShell() {
             to={path}
             onClick={onItemClick}
             className={({ isActive }) =>
-              `flex items-center gap-2.5 px-3 py-2 rounded-control text-sm font-medium transition-colors ${
-                isActive
-                  ? 'bg-primary-soft text-primary-ink'
-                  : 'text-ink-secondary hover:bg-surface-muted hover:text-ink'
+              `flex items-center gap-2.5 px-3 py-2 rounded-control text-sm font-medium transition-colors ${isActive
+                ? 'bg-primary-soft text-primary-ink'
+                : 'text-ink-secondary hover:bg-surface-muted hover:text-ink'
               }`
             }
           >
@@ -75,10 +76,9 @@ export function AppShell() {
               to={path}
               onClick={onItemClick}
               className={({ isActive }) =>
-                `flex items-center gap-2.5 px-3 py-2 rounded-control text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-primary-soft text-primary-ink'
-                    : 'text-ink-secondary hover:bg-surface-muted hover:text-ink'
+                `flex items-center gap-2.5 px-3 py-2 rounded-control text-sm font-medium transition-colors ${isActive
+                  ? 'bg-primary-soft text-primary-ink'
+                  : 'text-ink-secondary hover:bg-surface-muted hover:text-ink'
                 }`
               }
             >
@@ -118,24 +118,24 @@ export function AppShell() {
       </aside>
 
       {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-40 lg:hidden bg-slate-900/50"
-          onClick={() => setMobileMenuOpen(false)}
+      <div
+        className={`fixed inset-0 z-40 lg:hidden bg-slate-900/50 transition-all duration-300 ease-in-out motion-reduce:transition-none ${mobileMenuOpen ? 'visible opacity-100' : 'invisible opacity-0'
+          }`}
+        onClick={() => setMobileMenuOpen(false)}
+      >
+        <aside
+          className={`fixed inset-y-0 left-0 w-64 bg-surface border-r border-border flex flex-col transition-transform duration-300 ease-in-out motion-reduce:transition-none ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+            }`}
+          onClick={(e) => e.stopPropagation()}
         >
-          <aside
-            className="fixed inset-y-0 left-0 w-64 bg-surface border-r border-border flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="absolute top-3 right-3">
-              <Button variant="ghost" size="icon" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation">
-                <X className="w-4 h-4" />
-              </Button>
-            </div>
-            {renderNavLinks(() => setMobileMenuOpen(false))}
-          </aside>
-        </div>
-      )}
+          <div className="absolute top-3 right-3">
+            <Button variant="ghost" size="icon" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation">
+              <X className="w-4 h-4" />
+            </Button>
+          </div>
+          {renderNavLinks(() => setMobileMenuOpen(false))}
+        </aside>
+      </div>
 
       {/* Main Content Shell */}
       <div className="flex-1 lg:pl-60 flex flex-col min-w-0">
@@ -159,7 +159,7 @@ export function AppShell() {
             <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Toggle color theme">
               {data.settings.theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </Button>
-            <Button variant="secondary" size="sm" onClick={handleSignOut}>
+            <Button variant="secondary" size="sm" onClick={() => setConfirmSignOut(true)}>
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Sign Out</span>
             </Button>
@@ -171,11 +171,10 @@ export function AppShell() {
             {storageNotice && (
               <div
                 role="status"
-                className={`mb-4 px-4 py-3 rounded-card border flex items-start gap-2.5 text-xs ${
-                  storageNotice.kind === 'warning'
-                    ? 'bg-warning-soft border-warning-border text-warning-ink'
-                    : 'bg-info-soft border-info-border text-info-ink'
-                }`}
+                className={`mb-4 px-4 py-3 rounded-card border flex items-start gap-2.5 text-xs ${storageNotice.kind === 'warning'
+                  ? 'bg-warning-soft border-warning-border text-warning-ink'
+                  : 'bg-info-soft border-info-border text-info-ink'
+                  }`}
               >
                 {storageNotice.kind === 'warning' ? (
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -196,6 +195,14 @@ export function AppShell() {
             <Outlet />
           </div>
         </main>
+        <ConfirmDialog
+          isOpen={confirmSignOut}
+          onClose={() => setConfirmSignOut(false)}
+          onConfirm={handleSignOut}
+          title="Sign out?"
+          message="You’ll need to log in again to access your account."
+          confirmLabel="Sign Out"
+        />
       </div>
     </div>
   );

@@ -29,15 +29,17 @@ export const authService = {
 
   me: () => api<UserProfile>('/me'),
 
-  updateProfile: (current: UserProfile, name: string, email: string, currentPassword: string) =>
-    attempt(async () => {
-      let user = current;
-      if (email.toLowerCase() !== current.email.toLowerCase()) {
-        user = await api<UserProfile>('/me/credentials', 'PUT', { email, currentPassword });
-      }
-      if (name !== current.name) user = await api<UserProfile>('/me', 'PATCH', { name });
-      return user;
-    }),
+  updateName: (name: string) => attempt(() => api<UserProfile>('/me', 'PATCH', { name })),
+
+  requestEmailChange: (email: string, currentPassword: string) =>
+    api<void>('/me/email-change', 'POST', { email, currentPassword }),
+
+  confirmEmailChange: (token: string) => api<void>('/auth/email-change/confirm', 'POST', { token }),
+
+  requestPasswordOtp: () => api<void>('/me/password/otp', 'POST'),
+
+  changePassword: (otp: string, currentPassword: string, newPassword: string) =>
+    api<void>('/me/password', 'PUT', { otp, currentPassword, newPassword }),
 
   async signOut() {
     // Sign out locally even if the server cannot be reached.

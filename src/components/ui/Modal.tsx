@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, AlertTriangle } from 'lucide-react';
 import { Button } from './Button';
 
@@ -21,6 +22,18 @@ export interface ModalProps {
 }
 
 export function Modal({ isOpen, onClose, title, subtitle, size = 'md', children }: ModalProps) {
+  // `mounted` keeps the modal on screen while it fades out; `visible` drives the transition.
+  const [mounted, setMounted] = useState(isOpen);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) setMounted(true);
+    else setVisible(false);
+    // Opening: wait a moment so the hidden state is painted first. Closing: wait for the fade.
+    const timer = setTimeout(() => (isOpen ? setVisible(true) : setMounted(false)), isOpen ? 10 : 200);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -30,18 +43,23 @@ export function Modal({ isOpen, onClose, title, subtitle, size = 'md', children 
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!mounted) return null;
 
-  return (
+  // Rendered in <body> so a parent's spacing (space-y-*) cannot push the backdrop down.
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 transition-opacity duration-150 ease-in-out motion-reduce:transition-none ${
+        visible ? 'opacity-100' : 'opacity-0'
+      } ${isOpen ? '' : 'pointer-events-none'}`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className={`w-full ${SIZE_CLASSES[size]} bg-surface border border-border rounded-card shadow-modal max-h-[90vh] flex flex-col`}
+        className={`w-full ${SIZE_CLASSES[size]} bg-surface border border-border rounded-card shadow-modal max-h-[90vh] flex flex-col transition-transform duration-200 ease-in-out motion-reduce:transition-none ${
+          visible ? 'scale-100 translate-y-0' : 'scale-95 translate-y-2'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-border shrink-0">
@@ -55,7 +73,8 @@ export function Modal({ isOpen, onClose, title, subtitle, size = 'md', children 
         </div>
         <div className="p-5 overflow-y-auto">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

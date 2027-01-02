@@ -29,7 +29,7 @@ export function AuthLayout({ children }: { children: React.ReactNode }) {
         </div>
       </main>
       <footer className="py-4 text-center text-xs text-ink-muted">
-        Frontend-only mock authentication — no backend or password storage.
+        © {new Date().getFullYear()} LifeOS. Your tasks, goals and workouts in one place. All rights reserved.
       </footer>
     </div>
   );

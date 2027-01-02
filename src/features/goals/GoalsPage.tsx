@@ -46,7 +46,7 @@ import { GoalFormModal } from './GoalFormModal';
 type GoalTab = 'active' | 'history';
 
 export function GoalsPage() {
-  const { data, updateData } = useApp();
+  const { data, updateData, updateDataOptimistically } = useApp();
   const { notify } = useToast();
   const todayStr = toDateStr();
 
@@ -139,8 +139,8 @@ export function GoalsPage() {
     () =>
       detailGoal
         ? data.goalProgressHistory
-            .filter((h) => h.goalId === detailGoal.id)
-            .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+          .filter((h) => h.goalId === detailGoal.id)
+          .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
         : [],
     [data.goalProgressHistory, detailGoal]
   );
@@ -205,7 +205,9 @@ export function GoalsPage() {
   };
 
   const handleToggleMs = (goal: GoalItem, msId: string) => {
-    updateData((prev) => goalService.toggleMilestone(prev, goal.id, msId));
+    const completed = !goal.milestones.find((m) => m.id === msId)?.completed;
+    const set = (value: boolean) => () => goalService.setMilestoneCompleted(goal.id, msId, value);
+    updateDataOptimistically(set(completed), () => set(!completed)().optimistic);
     const updatedGoal = goal.milestones.map((m) => (m.id === msId ? { ...m, completed: !m.completed } : m));
     const done = updatedGoal.filter((m) => m.completed).length;
     const pct = Math.round((done / updatedGoal.length) * 100);
@@ -417,9 +419,8 @@ export function GoalsPage() {
 
                 <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all ${
-                      g.status === 'completed' ? 'bg-success' : overdue ? 'bg-danger' : 'bg-primary'
-                    }`}
+                    className={`h-full rounded-full transition-all ${g.status === 'completed' ? 'bg-success' : overdue ? 'bg-danger' : 'bg-primary'
+                      }`}
                     style={{ width: `${g.progress}%` }}
                   />
                 </div>
@@ -561,10 +562,10 @@ export function GoalsPage() {
                     detailGoal.status === 'completed'
                       ? 'completed'
                       : detailGoal.status === 'archived'
-                      ? 'archived'
-                      : isGoalOverdue(detailGoal, todayStr)
-                      ? 'overdue'
-                      : 'active'
+                        ? 'archived'
+                        : isGoalOverdue(detailGoal, todayStr)
+                          ? 'overdue'
+                          : 'active'
                   }
                   size="xs"
                 />

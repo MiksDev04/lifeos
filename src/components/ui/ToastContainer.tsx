@@ -5,19 +5,19 @@ import { ToastType } from '../../types';
 
 const STYLE_MAP: Record<ToastType, { cls: string; icon: React.ReactNode }> = {
   success: {
-    cls: 'bg-green-50 border-success-border text-success-ink',
+    cls: 'bg-success-soft border-success-border text-success-ink',
     icon: <CheckCircle2 className="w-4 h-4 shrink-0" />,
   },
   error: {
-    cls: 'bg-red-50 border-danger-border text-danger-ink',
+    cls: 'bg-danger-soft border-danger-border text-danger-ink',
     icon: <AlertCircle className="w-4 h-4 shrink-0" />,
   },
   warning: {
-    cls: 'bg-amber-50 border-warning-border text-warning-ink',
+    cls: 'bg-warning-soft border-warning-border text-warning-ink',
     icon: <AlertTriangle className="w-4 h-4 shrink-0" />,
   },
   info: {
-    cls: 'bg-blue-50 border-info-border text-info-ink',
+    cls: 'bg-info-soft border-info-border text-info-ink',
     icon: <Info className="w-4 h-4 shrink-0" />,
   },
 };

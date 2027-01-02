@@ -34,7 +34,8 @@ interface AppContextValue {
   setDefaultPageSize: (size: number) => void;
   login: (email: string, password: string) => Promise<AuthResult>;
   register: (name: string, email: string, password: string) => Promise<AuthResult>;
-  updateUserProfile: (name: string, email: string, currentPassword: string) => Promise<AuthResult>;
+  updateUserProfile: (name: string) => Promise<AuthResult>;
+  refreshUser: () => void;
   signOut: () => void;
   storageNotice: StorageNotice | null;
   dismissStorageNotice: () => void;
@@ -156,11 +157,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(async (name: string, email: string, password: string) =>
     applyAuth(await authService.register(name, email, password), 'Account created successfully!'), [applyAuth]);
 
-  const updateUserProfile = useCallback(async (name: string, email: string, currentPassword: string): Promise<AuthResult> => {
-    const current = data.auth.currentUser;
-    if (!current) return { ok: false, error: 'You are not signed in.' };
-    return applyAuth(await authService.updateProfile(current, name, email, currentPassword), 'Profile updated.');
-  }, [data.auth.currentUser, applyAuth]);
+  const updateUserProfile = useCallback(async (name: string) =>
+    applyAuth(await authService.updateName(name), 'Name updated.'), [applyAuth]);
+
+  const refreshUser = useCallback(() => {
+    if (tokenStore.get()) authService.me().then(setUser).catch(() => {});
+  }, [setUser]);
 
   const signOut = useCallback(() => {
     authService.signOut().then(() => {
@@ -181,6 +183,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         login,
         register,
         updateUserProfile,
+        refreshUser,
         signOut,
         storageNotice,
         dismissStorageNotice: () => setStorageNotice(null),
@@ -195,4 +198,4 @@ export function useApp(): AppContextValue {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error('useApp must be used inside AppProvider');
   return ctx;
-} 
+}

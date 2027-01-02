@@ -9,6 +9,7 @@ import { TasksPage } from '../features/tasks/TasksPage';
 import { OtakuPage } from '../features/otaku/OtakuPage';
 import { GoalsPage } from '../features/goals/GoalsPage';
 import { ProfilePage } from '../features/profile/ProfilePage';
+import { ConfirmEmailPage } from '../features/auth/ConfirmEmailPage';
 import { SettingsPage } from '../features/profile/SettingsPage';
 
 function ProtectedRoute() {
@@ -28,6 +29,7 @@ function GuestRoute() {
 }
 
 export const router = createHashRouter([
+  { path: '/confirm-email', element: <ConfirmEmailPage /> },
   {
     element: <GuestRoute />,
     children: [
